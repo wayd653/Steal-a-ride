@@ -1,0 +1,616 @@
+-- Services
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local player = Players.LocalPlayer
+
+-- Remove old GUI if exists
+if player:FindFirstChild("PlayerGui") and player.PlayerGui:FindFirstChild("StealRideGui") then
+    player.PlayerGui:FindFirstChild("StealRideGui"):Destroy()
+end
+
+-- Character refs update
+local character, humanoid, hrp, backpack
+local function updateCharacterRefs()
+    character = player.Character or player.CharacterAdded:Wait()
+    humanoid = character:WaitForChild("Humanoid")
+    hrp = character:WaitForChild("HumanoidRootPart")
+    backpack = player:WaitForChild("Backpack")
+end
+updateCharacterRefs()
+player.CharacterAdded:Connect(updateCharacterRefs)
+
+-- Default Positions
+local closeBasePos = Vector3.new(-175, 13, 122)
+local stealPos = Vector3.new(-177, 11, 75)
+
+-- Create main ScreenGui
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "StealRideGui"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = player:WaitForChild("PlayerGui")
+
+-- Main Frame
+local MainFrame = Instance.new("Frame")
+MainFrame.Size = UDim2.new(0, 350, 0, 450)
+MainFrame.Position = UDim2.new(0.5, -175, 0.5, -225)
+MainFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Parent = ScreenGui
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 8)
+
+-- Title
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, 0, 0, 40)
+Title.BackgroundTransparency = 1
+Title.Text = "Steal a Ride"
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 22
+Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+Title.Parent = MainFrame
+
+-- Tab Buttons Frame
+local TabButtonsFrame = Instance.new("Frame")
+TabButtonsFrame.Size = UDim2.new(1, 0, 0, 35)
+TabButtonsFrame.Position = UDim2.new(0, 0, 0, 40)
+TabButtonsFrame.BackgroundTransparency = 1
+TabButtonsFrame.Parent = MainFrame
+
+-- Helper function to create tab buttons
+local function createTabButton(name, xPos)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0, 80, 0, 30)
+    btn.Position = UDim2.new(0, xPos, 0, 0)
+    btn.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+    btn.Text = name
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.Font = Enum.Font.Gotham
+    btn.TextSize = 16
+    btn.Parent = TabButtonsFrame
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+    return btn
+end
+
+local Tabs = {}
+local BaseTabBtn = createTabButton("Base", 5)
+local StealTabBtn = createTabButton("Steal", 90)
+local HitTabBtn = createTabButton("Hit", 175)
+local VehicleTabBtn = createTabButton("Vehicles Mods", 260)
+
+-- Helper to create tab frames
+local function createTabFrame()
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1, -10, 1, -85)
+    frame.Position = UDim2.new(0, 5, 0, 75)
+    frame.BackgroundTransparency = 1
+    frame.Visible = false
+    frame.Parent = MainFrame
+    return frame
+end
+
+Tabs.Base = createTabFrame()
+Tabs.Steal = createTabFrame()
+Tabs.Hit = createTabFrame()
+Tabs.VehiclesMods = createTabFrame()
+
+-- Show only selected tab
+local function showTab(tabName)
+    for name, frame in pairs(Tabs) do
+        frame.Visible = (name == tabName)
+    end
+end
+BaseTabBtn.MouseButton1Click:Connect(function() showTab("Base") end)
+StealTabBtn.MouseButton1Click:Connect(function() showTab("Steal") end)
+HitTabBtn.MouseButton1Click:Connect(function() showTab("Hit") end)
+VehicleTabBtn.MouseButton1Click:Connect(function() showTab("VehiclesMods") end)
+showTab("Base")
+
+-- Helper to create buttons and textboxes
+local function createButton(parent, text, posY)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, -20, 0, 30)
+    btn.Position = UDim2.new(0, 10, 0, posY)
+    btn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+    btn.TextColor3 = Color3.new(1,1,1)
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 16
+    btn.Text = text
+    btn.Parent = parent
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+    return btn
+end
+
+local function createTextBox(parent, placeholder, posY, default)
+    local tb = Instance.new("TextBox")
+    tb.Size = UDim2.new(1, -20, 0, 28)
+    tb.Position = UDim2.new(0, 10, 0, posY)
+    tb.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+    tb.TextColor3 = Color3.new(1, 1, 1)
+    tb.Font = Enum.Font.Gotham
+    tb.TextSize = 14
+    tb.Text = tostring(default)
+    tb.PlaceholderText = placeholder
+    tb.ClearTextOnFocus = false
+    tb.Parent = parent
+    Instance.new("UICorner", tb).CornerRadius = UDim.new(0, 6)
+    return tb
+end
+
+-- ====== Base Tab =======
+local autoCloseActive = false
+local teleportDelay = 46
+local timer = teleportDelay
+local autoCloseBtn = createButton(Tabs.Base, "Auto Close Base", 0)
+local timerLabel = Instance.new("TextLabel")
+timerLabel.Size = UDim2.new(1, -20, 0, 20)
+timerLabel.Position = UDim2.new(0, 10, 0, 35)
+timerLabel.BackgroundTransparency = 1
+timerLabel.TextColor3 = Color3.new(1, 1, 1)
+timerLabel.Font = Enum.Font.Gotham
+timerLabel.TextSize = 14
+timerLabel.Text = ""
+timerLabel.Parent = Tabs.Base
+local delayBox = createTextBox(Tabs.Base, "Delay (sec)", 60, teleportDelay)
+local setClosePointBtn = createButton(Tabs.Base, "Set Close Base Point", 95)
+
+delayBox.FocusLost:Connect(function()
+    local val = tonumber(delayBox.Text)
+    if val and val > 0 then
+        teleportDelay = val
+    else
+        delayBox.Text = tostring(teleportDelay)
+    end
+end)
+
+setClosePointBtn.MouseButton1Click:Connect(function()
+    closeBasePos = hrp.Position
+    print("Close Base point set to:", closeBasePos)
+end)
+
+local function autoCloseBaseScript()
+    while autoCloseActive do
+        local originalPos = hrp.Position
+        hrp.CFrame = CFrame.new(closeBasePos)
+        task.wait(0.5)
+        hrp.CFrame = CFrame.new(originalPos)
+        timer = teleportDelay
+        while timer > 0 and autoCloseActive do
+            timerLabel.Text = "Next teleport in: " .. timer .. "s"
+            task.wait(1)
+            timer -= 1
+        end
+    end
+    timerLabel.Text = ""
+end
+
+autoCloseBtn.MouseButton1Click:Connect(function()
+    autoCloseActive = not autoCloseActive
+    autoCloseBtn.Text = autoCloseActive and "Stop Auto Close Base" or "Auto Close Base"
+    if autoCloseActive then
+        teleportDelay = tonumber(delayBox.Text) or 46
+        task.spawn(autoCloseBaseScript)
+    end
+end)
+
+-- ====== Steal Tab =======
+local stealVehicleBtn = createButton(Tabs.Steal, "Steal Vehicle", 0)
+local setStealPointBtn = createButton(Tabs.Steal, "Set Steal Point", 35)
+local tpForwardBtn = createButton(Tabs.Steal, "TP Forward 10 studs", 70)
+
+setStealPointBtn.MouseButton1Click:Connect(function()
+    local pos
+    if humanoid.SeatPart then
+        pos = humanoid.SeatPart.Position
+    else
+        pos = hrp.Position
+    end
+    stealPos = pos
+    print("Steal Vehicle point set to:", stealPos)
+end)
+
+stealVehicleBtn.MouseButton1Click:Connect(function()
+    hrp.CFrame = CFrame.new(hrp.Position.X, 100, hrp.Position.Z)
+    local sitPart = humanoid.SeatPart
+    if not sitPart then
+        humanoid:GetPropertyChangedSignal("SeatPart"):Wait()
+        sitPart = humanoid.SeatPart
+    end
+    local startPosVec = sitPart.CFrame.Position
+    local targetPosVec = stealPos
+    local speed = 35
+    local distance = (targetPosVec - startPosVec).Magnitude
+    local travelTime = distance / speed
+    local elapsedTime = 0
+    local conn
+    conn = RunService.Heartbeat:Connect(function(dt)
+        if not sitPart.Parent then conn:Disconnect() return end
+        elapsedTime += dt
+        local alpha = math.clamp(elapsedTime / travelTime, 0, 1)
+        sitPart.CFrame = CFrame.new(startPosVec:Lerp(targetPosVec, alpha))
+        if alpha >= 1 then
+            conn:Disconnect()
+            sitPart.CFrame = targetPosVec
+        end
+    end)
+end)
+
+tpForwardBtn.MouseButton1Click:Connect(function()
+    hrp.CFrame = hrp.CFrame + hrp.CFrame.LookVector * 10
+end)
+
+-- ====== Hit Tab =======
+local hitNearestBtn = createButton(Tabs.Hit, "Hit Nearest Player", 0)
+local hitPlayerNameBox = createTextBox(Tabs.Hit, "Hit Player Name", 35, "")
+local hitPlayerBtn = createButton(Tabs.Hit, "Hit Player (Name)", 70)
+local loopHitPlayerNameBox = createTextBox(Tabs.Hit, "Loop Hit Player Name", 105, "")
+local loopHitPlayerBtn = createButton(Tabs.Hit, "Loop Hit Player", 140)
+local antiHitBtn = createButton(Tabs.Hit, "Anti Hit", 175)
+
+local antiHitActive = false
+
+antiHitBtn.MouseButton1Click:Connect(function()
+    antiHitActive = not antiHitActive
+    antiHitBtn.Text = antiHitActive and "Stop Anti Hit" or "Anti Hit"
+    if antiHitActive then
+        task.spawn(function()
+            local ragdollRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Ragdoll")
+            for _, conn in ipairs(getconnections(ragdollRemote.OnClientEvent)) do
+                conn:Disable()
+            end
+        end)
+    end
+end)
+
+-- Helper functions for hit logic
+
+local function enableNoclip()
+    if character then
+        for _, part in ipairs(character:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = false
+            end
+        end
+    end
+end
+
+local function disableNoclip()
+    if character then
+        for _, part in ipairs(character:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = true
+            end
+        end
+    end
+end
+
+local function hitPlayer(targetPlayer)
+    if not targetPlayer or not targetPlayer.Character or not targetPlayer.Character:FindFirstChild("HumanoidRootPart") then
+        warn("❌ Kein Zielspieler gefunden.")
+        return
+    end
+    enableNoclip()
+    local humanoidRootPart = hrp
+    local targetHRP = targetPlayer.Character.HumanoidRootPart
+
+    -- Tween to position near target
+    local distance = (targetHRP.Position - humanoidRootPart.Position).Magnitude
+    local tweenTime = distance / 50
+    local tweenGoal = CFrame.new(targetHRP.Position + Vector3.new(0, 0, 5))
+
+    local tween = TweenService:Create(humanoidRootPart, TweenInfo.new(tweenTime, Enum.EasingStyle.Linear), {CFrame = tweenGoal})
+    tween:Play()
+    tween.Completed:Wait()
+
+    -- Equip bat if available
+    local bat = backpack:FindFirstChild("Basic Bat")
+    if bat then
+        bat.Parent = character
+    end
+
+    -- Hit loop once near target
+    local conn
+    conn = RunService.Heartbeat:Connect(function()
+        if not targetPlayer.Character or not targetPlayer.Character:FindFirstChild("HumanoidRootPart") then
+            conn:Disconnect()
+            disableNoclip()
+            return
+        end
+        local targetPos = targetPlayer.Character.HumanoidRootPart.Position
+        humanoidRootPart.CFrame = CFrame.new(humanoidRootPart.Position, Vector3.new(targetPos.X, humanoidRootPart.Position.Y, targetPos.Z))
+        humanoidRootPart.CFrame = CFrame.new(targetPos + Vector3.new(0, 0, 2))
+        if (targetPos - humanoidRootPart.Position).Magnitude <= 5 then
+            VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 1) -- Klick
+            task.wait(0.3)
+            VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 1) -- Klick loslassen
+            conn:Disconnect()
+            disableNoclip()
+        end
+    end)
+end
+
+hitNearestBtn.MouseButton1Click:Connect(function()
+    local nearestPlayer = nil
+    local nearestDistance = math.huge
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= player and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+            local dist = (p.Character.HumanoidRootPart.Position - hrp.Position).Magnitude
+            if dist < nearestDistance then
+                nearestDistance = dist
+                nearestPlayer = p
+            end
+        end
+    end
+    if nearestPlayer then
+        hitPlayer(nearestPlayer)
+    else
+        warn("Kein Spieler in Reichweite.")
+    end
+end)
+
+hitPlayerBtn.MouseButton1Click:Connect(function()
+    local name = hitPlayerNameBox.Text
+    if name == "" then
+        warn("Bitte gib einen Spielernamen ein.")
+        return
+    end
+    local targetPlayer = Players:FindFirstChild(name)
+    if targetPlayer then
+        hitPlayer(targetPlayer)
+    else
+        warn("Spieler nicht gefunden.")
+    end
+end)
+
+local loopHitActive = false
+local loopHitTarget = nil
+local loopHitConn = nil
+
+local function stopLoopHit()
+    if loopHitConn then
+        loopHitConn:Disconnect()
+        loopHitConn = nil
+    end
+    loopHitActive = false
+end
+
+loopHitPlayerBtn.MouseButton1Click:Connect(function()
+    if loopHitActive then
+        stopLoopHit()
+        loopHitPlayerBtn.Text = "Loop Hit Player"
+        return
+    end
+    local name = loopHitPlayerNameBox.Text
+    if name == "" then
+        warn("Bitte Spielernamen für Loop Hit eingeben.")
+        return
+    end
+    local targetPlayer = Players:FindFirstChild(name)
+    if not targetPlayer then
+        warn("Spieler nicht gefunden.")
+        return
+    end
+    loopHitTarget = targetPlayer
+    loopHitActive = true
+    loopHitPlayerBtn.Text = "Stop Loop Hit"
+    loopHitConn = RunService.Heartbeat:Connect(function()
+        if not loopHitActive or not loopHitTarget or not loopHitTarget.Character or not loopHitTarget.Character:FindFirstChild("HumanoidRootPart") then
+            stopLoopHit()
+            loopHitPlayerBtn.Text = "Loop Hit Player"
+            return
+        end
+        hitPlayer(loopHitTarget)
+        task.wait(1)
+    end)
+end)
+
+-- ===== Vehicles Mods Tab =====
+
+-- Fly variables
+local flying = false
+local flySeat = nil
+local bv, bg
+local moveForward = 0
+local rotationInput = 0
+local up = 0
+local flySpeed = 50
+local flyRotationSpeed = math.rad(270)
+
+-- NoClip variables
+local noclip = false
+local noclipSeat = nil
+
+-- GUI Buttons
+local flyBtn = createButton(Tabs.VehiclesMods, "Fly", 0)
+local noclipBtn = createButton(Tabs.VehiclesMods, "Noclip", 45)
+
+-- Fly Controls
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed or not flying then return end
+    if input.KeyCode == Enum.KeyCode.W then
+        moveForward = 1
+    elseif input.KeyCode == Enum.KeyCode.S then
+        moveForward = -1
+    elseif input.KeyCode == Enum.KeyCode.A then
+        rotationInput = 1
+    elseif input.KeyCode == Enum.KeyCode.D then
+        rotationInput = -1
+    elseif input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.E then
+        up = 1
+    elseif input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.Q then
+        up = -1
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input, gameProcessed)
+    if gameProcessed or not flying then return end
+    if input.KeyCode == Enum.KeyCode.W then
+        if moveForward == 1 then moveForward = 0 end
+    elseif input.KeyCode == Enum.KeyCode.S then
+        if moveForward == -1 then moveForward = 0 end
+    elseif input.KeyCode == Enum.KeyCode.A then
+        if rotationInput == 1 then rotationInput = 0 end
+    elseif input.KeyCode == Enum.KeyCode.D then
+        if rotationInput == -1 then rotationInput = 0 end
+    elseif input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.E then
+        if up == 1 then up = 0 end
+    elseif input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.Q then
+        if up == -1 then up = 0 end
+    end
+end)
+
+local function findFlySeat()
+    if player.Character and player.Character:FindFirstChildOfClass("Humanoid") then
+        local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+        if humanoid.SeatPart then
+            return humanoid.SeatPart
+        end
+    end
+    return nil
+end
+
+local function startFlying()
+    flySeat = findFlySeat()
+    if not flySeat then
+        warn("Nicht in einem Sitz!")
+        return
+    end
+    bv = Instance.new("BodyVelocity")
+    bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+    bv.P = 1250
+    bv.Velocity = Vector3.new(0, 0, 0)
+    bv.Parent = flySeat
+
+    bg = Instance.new("BodyGyro")
+    bg.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
+    bg.P = 3000
+    bg.CFrame = flySeat.CFrame
+    bg.Parent = flySeat
+
+    flying = true
+    flyBtn.Text = "Stop Fly"
+end
+
+local function stopFlying()
+    flying = false
+    if bv then bv:Destroy() bv = nil end
+    if bg then bg:Destroy() bg = nil end
+    flyBtn.Text = "Fly"
+end
+
+RunService.RenderStepped:Connect(function(dt)
+    if not flying then return end
+    if not flySeat or not flySeat.Parent then
+        stopFlying()
+        return
+    end
+
+    -- Drehung
+    if rotationInput ~= 0 then
+        local cf = flySeat.CFrame
+        local angle = flyRotationSpeed * rotationInput * dt
+        local rotatedCF = cf * CFrame.Angles(0, angle, 0)
+        flySeat.CFrame = rotatedCF
+        if bg then
+            bg.CFrame = rotatedCF
+        end
+    end
+
+    -- Vorwärts/rückwärts
+    if moveForward ~= 0 then
+        local forwardVec = flySeat.CFrame.LookVector * flySpeed * moveForward
+        if bv then
+            local currentVel = bv.Velocity
+            bv.Velocity = Vector3.new(forwardVec.X, currentVel.Y, forwardVec.Z)
+        end
+    else
+        if bv then
+            local currentVel = bv.Velocity
+            bv.Velocity = Vector3.new(0, currentVel.Y, 0)
+        end
+    end
+
+    -- Hoch/runter
+    if bv then
+        local currentVel = bv.Velocity
+        bv.Velocity = Vector3.new(bv.Velocity.X, up * flySpeed, bv.Velocity.Z)
+    end
+end)
+
+local function setNoClip(state)
+    noclip = state
+    local char = player.Character
+    if char then
+        for _, part in pairs(char:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = not noclip
+            end
+        end
+    end
+
+    noclipSeat = nil
+    if player.Character and player.Character:FindFirstChildOfClass("Humanoid") then
+        local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+        noclipSeat = humanoid.SeatPart
+    end
+
+    if noclipSeat and noclipSeat.Parent then
+        if noclipSeat:IsA("BasePart") then
+            noclipSeat.CanCollide = not noclip
+        end
+        local vehicleModel = noclipSeat.Parent
+        if vehicleModel and vehicleModel:IsA("Model") then
+            for _, part in pairs(vehicleModel:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    part.CanCollide = not noclip
+                end
+            end
+        end
+    end
+end
+
+RunService.RenderStepped:Connect(function()
+    if not noclip then return end
+    local char = player.Character
+    if char then
+        for _, part in pairs(char:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = false
+            end
+        end
+    end
+
+    if noclipSeat and noclipSeat.Parent then
+        if noclipSeat:IsA("BasePart") then
+            noclipSeat.CanCollide = false
+        end
+        local vehicleModel = noclipSeat.Parent
+        if vehicleModel and vehicleModel:IsA("Model") then
+            for _, part in pairs(vehicleModel:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    part.CanCollide = false
+                end
+            end
+        end
+    end
+end)
+
+local noclipActive = false
+flyBtn.MouseButton1Click:Connect(function()
+    if flying then
+        stopFlying()
+    else
+        startFlying()
+    end
+end)
+
+noclipBtn.MouseButton1Click:Connect(function()
+    noclipActive = not noclipActive
+    setNoClip(noclipActive)
+    noclipBtn.Text = noclipActive and "Stop Noclip" or "Noclip"
+end)
